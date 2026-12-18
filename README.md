@@ -9,7 +9,9 @@ devices, or on the CPU through jax-js's `wasm`.
 
 The first instances come from micro-root's model of the RK3588 (Orange Pi 5): one Whisper medium encoder layer
 with NPU projections, on the A55 and A76 cores, three NPU cores and the Mali GPU, under the DRAM and CPU-cluster
-bandwidth limits measured on the board (`examples/`).
+bandwidth limits measured on the board (`examples/`). `piper-synthesis-557-all.json` is a whole Piper
+text-to-speech synthesis (en_US-ljspeech-medium, 557 frames) cut into 539 pieces, each of which may run on CPU
+cores 2-7, an NPU core or Mali; CPU costs are measured, NPU and Mali costs are modelled.
 
 ## Instance
 

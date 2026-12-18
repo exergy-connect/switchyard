@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>switchyard on DCP</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://scheduler.distributed.computer/dcp-client/dcp-client.js"></script>
+</head>
+<body>
+  <header>
+    <h1>switchyard <span>on DCP</span></h1>
+    <p>Search schedules for task graphs on heterogeneous units. Each instance runs as many independent islands, one
+      per DCP slice. Every returned schedule is re-decoded and checked here before it is kept.</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Instances</h2>
+      <label id="drop" class="drop">
+        <input id="files" type="file" accept=".json,application/json" multiple>
+        Drop instance JSON files here, or click to choose them.
+      </label>
+      <p class="hint"><button id="example" type="button" class="link">Load the Whisper encoder example</button>
+        (one layer at 375 frames, Orange Pi 5 CPUs 2&ndash;7 and NPU).</p>
+      <table id="instances" class="hidden">
+        <thead><tr><th>Instance</th><th>Ops</th><th>Critical path</th><th>Best</th><th>vs room</th><th>Slices</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Search</h2>
+      <div class="grid">
+        <label>Islands per instance <input id="seeds" type="number" min="1" value="8"></label>
+        <label>Rounds <input id="rounds" type="number" min="1" value="2"></label>
+        <label>Seconds per slice <input id="seconds" type="number" min="1" value="120"></label>
+        <label>Population <input id="population" type="number" min="8" value="256"></label>
+        <label>Keys carried between rounds <input id="migrate" type="number" min="0" value="3"></label>
+        <label>Offer per slice (DCC, blank = market) <input id="offer" type="number" min="0" step="any"></label>
+      </div>
+      <p class="hint" id="estimate"></p>
+    </section>
+
+    <section>
+      <h2>Your DCP account</h2>
+      <p class="hint">Stored in this browser only. <button id="clear" type="button" class="link">clear</button></p>
+      <label class="wide">Identity API key
+        <input id="apiKey" type="password" autocomplete="off" placeholder="0x followed by 64 hex digits">
+      </label>
+      <p id="apiKeyError" class="error hidden">That is not a DCP identity API key (0x followed by 64 hexadecimal characters).</p>
+      <div id="groups"></div>
+      <button id="addGroup" type="button" class="link">+ Add another compute group</button>
+    </section>
+
+    <section class="actions">
+      <button id="rehearse" type="button">Rehearse here</button>
+      <button id="run" type="button" class="primary">Run on DCP</button>
+      <button id="download" type="button" disabled>Download all schedules</button>
+      <span id="status"></span>
+    </section>
+
+    <section id="islandsBox" class="hidden">
+      <h2>Islands</h2>
+      <p class="hint">One cell per slice: the bar fills with its time budget, the number is the island's best schedule so
+        far, and the line below it traces that best over time. The outlined cell holds the instance's best schedule.</p>
+      <div id="islands"></div>
+      <div class="legend">
+        <span><i class="sw pending"></i>waiting for a worker</span>
+        <span><i class="sw running"></i>searching</span>
+        <span><i class="sw done"></i>checked and kept</span>
+        <span><i class="sw rejected"></i>rejected</span>
+        <span><i class="sw best"></i>instance best</span>
+      </div>
+    </section>
+
+    <section id="errorBox" class="error-box hidden">
+      <strong>Run failed:</strong> <span id="errorMessage"></span>
+    </section>
+
+    <section>
+      <h2>Log</h2>
+      <pre id="log"></pre>
+    </section>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

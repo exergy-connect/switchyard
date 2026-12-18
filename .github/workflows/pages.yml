@@ -1,0 +1,50 @@
+# Build the DCP launcher page (web/ and the browser-side src/ modules) into a minified bundle in docs/ and publish it
+# on GitHub Pages. Repository settings: Pages, Source = GitHub Actions.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'src/**'
+      - 'examples/whisper-encoder-375-cpus2-7-measured.json'
+      - 'scripts/pages.js'
+      - 'package.json'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Only the bundler: dcp-client (optional) is for bin/dcp.js, not the page.
+      - run: npm install --no-save --no-package-lock --omit=optional esbuild@^0.25.0
+      - run: node scripts/pages.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

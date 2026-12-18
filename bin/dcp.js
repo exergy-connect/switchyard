@@ -88,9 +88,11 @@ async function onDcp(slices, round) {
   }
   job.public.name = `switchyard: ${Object.keys(instances).length} instance(s), round ${round + 1}`;
   job.on('accepted', () => console.log(`job ${job.id}: ${slices.length} slices`));
+  job.workerConsole = true;
   job.on('error', (e) => console.log('[slice error]', e.message || e));
   job.on('console', (e) => console.log('[worker]', e.message));
-  job.on('result', (ev) => take(ev.result));
+  job.on('status', (st) => console.log(`job ${job.id}: ${st.computed ?? 0} computed, ${st.distributed ?? 0} distributed, ${st.total ?? slices.length} total`));
+  job.on('result', (ev) => take(ev && Object.prototype.hasOwnProperty.call(ev, 'result') ? ev.result : ev));
   await (o.offer ? job.exec(+o.offer) : job.exec());
 }
 

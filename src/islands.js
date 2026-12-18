@@ -28,11 +28,16 @@ const body = `
   const tb = tables(inst);
   const budget = datum.seconds;
   let last = 0;
+  let sent = 0;
   const tick = (fraction) => {
     const t = Date.now();
     if (t - last < 1000) return;
     last = t;
-    progress(Math.min(1, Math.max(0, fraction)));
+    // DCP requires each progress value to be higher than the one before it. Hold the last step for the return.
+    const value = Math.min(0.999999, Math.max(0, fraction));
+    if (!(value > sent)) return;
+    sent = value;
+    progress(value);
   };
   progress(0);
   const started = Date.now();
@@ -80,7 +85,7 @@ const body = `
       report(gen, seconds, best);
     },
   });
-  progress(1);
+  if (sent < 1) progress(1);
   return {
     name: datum.name,
     round: datum.round,

@@ -430,6 +430,10 @@ async function startBrowserWorker(jobId, paymentAddress) {
   });
   browserWorker.on('error', (e) => log(`browser worker: ${e?.message || e}`));
   browserWorker.on('warning', (e) => log(`browser worker: ${e}`));
+  browserWorker.on('result', (result, _length, _job, sliceNumber) => {
+    if (result instanceof Error) log(`browser worker slice ${sliceNumber}: ${result.message}`);
+    else log(`browser worker submitted slice ${sliceNumber}`);
+  });
   await browserWorker.start();
 }
 
@@ -509,18 +513,29 @@ async function runOnDcp(signal) {
       const job = compute.for(slices, text, [{ ...s.arg, report: true }]);
       currentJob = job;
       job.computeGroups = computeGroups();
+      job.workerConsole = true;
       job.public = {
         name: `switchyard: ${Object.keys(instances).length} instance(s), round ${round + 1} of ${s.options.rounds}`,
         description: 'Island search for heterogeneous task-graph schedules',
       };
       let done = 0;
       let workerStart = Promise.resolve();
+      let seenStatus = '';
       job.on('accepted', () => {
         log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.attachKey).join(', ')})`);
         if (help) workerStart = startBrowserWorker(job.id, String(pay.address)).catch((e) => log(`browser worker: ${e.message || e}`));
       });
       job.on('readyStateChange', (state) => status(`round ${round + 1}: ${state}`));
+      job.on('status', (st) => {
+        const line = `${st.computed ?? 0} computed, ${st.distributed ?? 0} out with workers, ${st.total ?? slices.length} slices`;
+        if (line === seenStatus) return;
+        seenStatus = line;
+        log(`job ${job.id}: ${line}`);
+        status(`round ${round + 1}: ${line}`);
+      });
       job.on('error', (e) => log(`slice error: ${e.message || e}`));
+      job.on('noprogress', (e) => log(`slice ${e?.sliceNumber ?? e?.slice ?? ''}: stopped because the worker sent no progress`));
+      job.on('noProgress', (e) => log(`slice ${e?.sliceNumber ?? e?.slice ?? ''}: stopped because the worker sent no progress`));
       job.on('nofunds', () => log('no funds: add funds to the payment account or lower the offer'));
       job.on('console', (e) => {
         const raw = e?.message ?? e?.data ?? '';
@@ -528,7 +543,12 @@ async function runOnDcp(signal) {
         const slice = slices[Number(e?.sliceNumber ?? e?.sliceIndex ?? e?.slice) - 1]; // DCP slice numbers are one-based
         if (!islandProgress(round, slice?.seed, message)) log(`[worker] ${message}`);
       });
-      job.on('result', (ev) => { done++; status(`round ${round + 1}: ${done} of ${slices.length} slices`); take(ev.result); });
+      job.on('result', (ev) => {
+        const result = ev && Object.prototype.hasOwnProperty.call(ev, 'result') ? ev.result : ev;
+        done++;
+        status(`round ${round + 1}: ${done} of ${slices.length} slices`);
+        take(result);
+      });
       log(`round ${round + 1}: dispatching ${slices.length} slices`);
       await (offer ? job.exec(+offer) : job.exec());
       await workerStart;

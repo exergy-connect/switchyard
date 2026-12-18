@@ -178,8 +178,7 @@ function addGroupRow(attachKey = '', attachSecret = '', joinKey = '', joinSecret
     }
     storeGroups();
   };
-  for (const input of [key, secret]) input.addEventListener('change', () => { fillJoinFromAttach(); storeGroups(); });
-  for (const input of [joinKeyInput, joinSecretInput]) input.addEventListener('change', storeGroups);
+  for (const input of [key, secret, joinKeyInput, joinSecretInput]) input.addEventListener('change', storeGroups);
   div.append(key, secret, remove, join);
   el('groups').appendChild(div);
   groupRows.push(row);
@@ -208,18 +207,8 @@ try { storedGroups = JSON.parse(localStorage.getItem(GROUPS) || '[]'); } catch {
 el('addGroup').addEventListener('click', () => addGroupRow());
 const HELP = 'switchyard:browserWorker';
 el('help').checked = localStorage.getItem(HELP) === '1';
-function fillJoinFromAttach() {
-  if (!el('help').checked) return;
-  for (const r of groupRows) {
-    const attachKey = r.key.value.trim();
-    if (!attachKey || groupAttachKey(attachKey) === 'global') continue;
-    if (!r.join.value.trim()) r.join.value = attachKey;
-    if (!r.joinSecret.value.trim() && r.secret.value.trim()) r.joinSecret.value = r.secret.value;
-  }
-}
 function syncHelp() {
   el('groups').classList.toggle('with-join', el('help').checked);
-  fillJoinFromAttach();
 }
 el('help').addEventListener('change', () => {
   localStorage.setItem(HELP, el('help').checked ? '1' : '0');
@@ -375,7 +364,6 @@ let browserWorker = null;
 function workerJoinGroups() {
   const onGlobal = computeGroups().some((g) => g.attachKey === 'global');
   const joins = [];
-  let usedAttach = false;
   for (const r of groupRows) {
     let joinKey = r.join.value.trim();
     let joinSecret = r.joinSecret.value.trim();
@@ -383,12 +371,11 @@ function workerJoinGroups() {
     if ((!joinKey || joinKey === 'global' || joinKey === 'public') && attachKey && groupAttachKey(attachKey) !== 'global') {
       joinKey = groupAttachKey(attachKey);
       joinSecret = joinSecret || r.secret.value.trim();
-      usedAttach = true;
     }
     if (!joinKey || joinKey === 'global' || joinKey === 'public') continue;
     joins.push(joinSecret ? { joinKey, joinSecret } : { joinKey });
   }
-  return { onGlobal, joins, usedAttach };
+  return { onGlobal, joins };
 }
 
 async function startBrowserWorker(jobId, paymentAddress) {
@@ -399,12 +386,11 @@ async function startBrowserWorker(jobId, paymentAddress) {
   }
   const Worker = window.dcp?.worker?.DistributiveWorker;
   if (!Worker) throw new Error('dcp-client has no browser worker');
-  const { onGlobal, joins, usedAttach } = workerJoinGroups();
+  const { onGlobal, joins } = workerJoinGroups();
   if (!onGlobal && !joins.length) {
     log('browser worker: this job is on a private group; enter that group’s join credentials to help');
     return;
   }
-  if (usedAttach) log('browser worker: join fields were blank, so this tab is joining with the attach credentials');
   const config = {
     paymentAddress,
     jobIds: [jobId],

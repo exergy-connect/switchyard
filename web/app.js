@@ -157,30 +157,37 @@ apiKey.addEventListener('change', () => { if (apiKeyValid()) localStorage.setIte
 apiKeyValid(false);
 
 const groupRows = [];
-function addGroupRow(attachKey = '', attachSecret = '') {
+function addGroupRow(attachKey = '', attachSecret = '', joinKey = '', joinSecret = '') {
   const div = document.createElement('div');
   div.className = 'group';
   const key = Object.assign(document.createElement('input'), { type: 'text', placeholder: 'attachKey (blank = global)', value: attachKey });
   const secret = Object.assign(document.createElement('input'), { type: 'password', placeholder: 'attachSecret (optional)', value: attachSecret, autocomplete: 'off' });
+  const join = document.createElement('div');
+  join.className = 'join';
+  const joinKeyInput = Object.assign(document.createElement('input'), { type: 'text', placeholder: 'joinKey (private group)', value: joinKey });
+  const joinSecretInput = Object.assign(document.createElement('input'), { type: 'password', placeholder: 'joinSecret (optional)', value: joinSecret, autocomplete: 'off' });
+  join.append(joinKeyInput, joinSecretInput);
   const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: '×', title: 'Remove' });
-  const row = { div, key, secret };
+  const row = { div, key, secret, join: joinKeyInput, joinSecret: joinSecretInput };
   remove.onclick = () => {
     if (groupRows.length > 1) {
       groupRows.splice(groupRows.indexOf(row), 1);
       div.remove();
     } else {
-      key.value = secret.value = '';
+      key.value = secret.value = joinKeyInput.value = joinSecretInput.value = '';
     }
     storeGroups();
   };
-  key.addEventListener('change', storeGroups);
-  secret.addEventListener('change', storeGroups);
-  div.append(key, secret, remove);
+  for (const input of [key, secret, joinKeyInput, joinSecretInput]) input.addEventListener('change', storeGroups);
+  div.append(key, secret, remove, join);
   el('groups').appendChild(div);
   groupRows.push(row);
 }
 function storeGroups() {
-  localStorage.setItem(GROUPS, JSON.stringify(groupRows.map((r) => ({ attachKey: r.key.value.trim(), attachSecret: r.secret.value.trim() }))));
+  localStorage.setItem(GROUPS, JSON.stringify(groupRows.map((r) => ({
+    attachKey: r.key.value.trim(), attachSecret: r.secret.value.trim(),
+    joinKey: r.join.value.trim(), joinSecret: r.joinSecret.value.trim(),
+  }))));
 }
 function groupAttachKey(key) {
   const k = (key || '').trim();
@@ -193,12 +200,28 @@ function computeGroups() {
 }
 let storedGroups = [];
 try { storedGroups = JSON.parse(localStorage.getItem(GROUPS) || '[]'); } catch { /* start empty */ }
-(storedGroups.length ? storedGroups : [{}]).forEach((g) => addGroupRow(g.attachKey || g.joinKey, g.attachSecret || g.joinSecret));
+(storedGroups.length ? storedGroups : [{}]).forEach((g) => addGroupRow(
+  g.attachKey || g.joinKey, g.attachSecret || g.joinSecret,
+  g.attachKey ? g.joinKey : '', g.attachKey ? g.joinSecret : '',
+));
 el('addGroup').addEventListener('click', () => addGroupRow());
+const HELP = 'switchyard:browserWorker';
+el('help').checked = localStorage.getItem(HELP) === '1';
+function syncHelp() {
+  el('groups').classList.toggle('with-join', el('help').checked);
+}
+el('help').addEventListener('change', () => {
+  localStorage.setItem(HELP, el('help').checked ? '1' : '0');
+  syncHelp();
+});
+syncHelp();
 el('clear').addEventListener('click', () => {
   localStorage.removeItem(KEY);
   localStorage.removeItem(GROUPS);
+  localStorage.removeItem(HELP);
   apiKey.value = '';
+  el('help').checked = false;
+  syncHelp();
   groupRows.splice(0).forEach((r) => r.div.remove());
   addGroupRow();
   apiKeyValid(false);
@@ -333,7 +356,61 @@ function take(result) {
 }
 
 function busy(on) {
-  for (const id of ['rehearse', 'run']) el(id).disabled = on;
+  for (const id of ['rehearse', 'run', 'help']) el(id).disabled = on;
+}
+
+let browserWorker = null;
+
+function workerJoinGroups() {
+  const onGlobal = computeGroups().some((g) => g.attachKey === 'global');
+  const joins = [];
+  for (const r of groupRows) {
+    const joinKey = r.join.value.trim();
+    if (!joinKey || joinKey === 'global' || joinKey === 'public') continue;
+    const joinSecret = r.joinSecret.value.trim();
+    joins.push(joinSecret ? { joinKey, joinSecret } : { joinKey });
+  }
+  return { onGlobal, joins };
+}
+
+async function startBrowserWorker(jobId, paymentAddress) {
+  if (browserWorker) {
+    browserWorker.config.jobIds = [jobId];
+    log(`browser worker now limited to job ${jobId}`);
+    return;
+  }
+  const Worker = window.dcp?.worker?.DistributiveWorker;
+  if (!Worker) throw new Error('dcp-client has no browser worker');
+  const { onGlobal, joins } = workerJoinGroups();
+  if (!onGlobal && !joins.length) {
+    log('browser worker: this job is on a private group; enter that group’s join credentials to help');
+    return;
+  }
+  const config = {
+    paymentAddress,
+    jobIds: [jobId],
+    maxSandboxes: 1,
+    cores: { cpu: 1, gpu: 0 },
+    leavePublicGroup: !onGlobal,
+    unmanaged: true,
+  };
+  if (joins.length) config.computeGroups = joins;
+  browserWorker = new Worker(config);
+  browserWorker.on('start', () => log(`browser worker joined for job ${jobId}`));
+  browserWorker.on('fetch', (task) => {
+    const n = task?.slices ? Object.keys(task.slices).length : 0;
+    if (n) log(`browser worker fetched ${n} slice(s)`);
+  });
+  browserWorker.on('error', (e) => log(`browser worker: ${e?.message || e}`));
+  browserWorker.on('warning', (e) => log(`browser worker: ${e}`));
+  await browserWorker.start();
+}
+
+async function stopBrowserWorker() {
+  const worker = browserWorker;
+  browserWorker = null;
+  if (!worker) return;
+  try { await worker.stop(true); } catch (e) { log(`browser worker stop: ${e?.message || e}`); }
 }
 
 async function startRun(fn, { signal } = {}) {
@@ -344,7 +421,7 @@ async function startRun(fn, { signal } = {}) {
   catch (e) {
     if (!signal?.aborted) { fail(e); status(''); }
     throw e;
-  } finally { running = false; busy(false); currentJob = null; }
+  } finally { await stopBrowserWorker(); running = false; busy(false); currentJob = null; }
 }
 
 /** Rehearsal: the slices one after another in a Web Worker, the work function rebuilt from its source text. */
@@ -394,6 +471,7 @@ async function runOnDcp(signal) {
   const pay = await wallet.get();
   await wallet.add(pay);
   const offer = el('offer').value.trim();
+  const help = el('help').checked;
   const onAbort = () => { currentJob?.cancel?.('WebMCP execution cancelled'); };
   signal?.addEventListener('abort', onAbort);
   try {
@@ -409,7 +487,11 @@ async function runOnDcp(signal) {
         description: 'Island search for heterogeneous task-graph schedules',
       };
       let done = 0;
-      job.on('accepted', () => log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.attachKey).join(', ')})`));
+      let workerStart = Promise.resolve();
+      job.on('accepted', () => {
+        log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.attachKey).join(', ')})`);
+        if (help) workerStart = startBrowserWorker(job.id, String(pay.address)).catch((e) => log(`browser worker: ${e.message || e}`));
+      });
       job.on('readyStateChange', (state) => status(`round ${round + 1}: ${state}`));
       job.on('error', (e) => log(`slice error: ${e.message || e}`));
       job.on('nofunds', () => log('no funds: add funds to the payment account or lower the offer'));
@@ -422,6 +504,7 @@ async function runOnDcp(signal) {
       job.on('result', (ev) => { done++; status(`round ${round + 1}: ${done} of ${slices.length} slices`); take(ev.result); });
       log(`round ${round + 1}: dispatching ${slices.length} slices`);
       await (offer ? job.exec(+offer) : job.exec());
+      await workerStart;
     }
     status('done');
   } finally {
@@ -500,6 +583,11 @@ async function applyJobInput(raw) {
     }
   }
   applySearchOptions(input);
+  if (typeof input.browserWorker === 'boolean') {
+    el('help').checked = input.browserWorker;
+    localStorage.setItem(HELP, input.browserWorker ? '1' : '0');
+    syncHelp();
+  }
 }
 
 function jobResults() {
@@ -561,7 +649,7 @@ const webmcpTools = [
   {
     name: 'submit_dcp_job',
     title: 'Submit DCP scheduling job',
-    description: 'Submit a switchyard island search to DCP from this page. Uses the DCP identity API key and compute groups already entered here. Pass an instance, load the Whisper encoder example, or run instances already on the page. Waits until every round finishes and returns the checked schedules.',
+    description: 'Submit a switchyard island search to DCP from this page. Uses the DCP identity API key and compute groups already entered here. Pass an instance, load the Whisper encoder example, or run instances already on the page. Set browserWorker to also compute slices in this browser. Waits until every round finishes and returns the checked schedules.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -575,6 +663,7 @@ const webmcpTools = [
         population: { type: 'integer', minimum: 8, description: 'BRKGA population.' },
         migrate: { type: 'integer', minimum: 0, description: 'Best key sets carried into the next round.' },
         offer: { type: 'number', minimum: 0, description: 'DCC offered per slice. Omit to use the page value, or the market if that is blank.' },
+        browserWorker: { type: 'boolean', description: 'Also join this browser as a DCP worker for the job. Omit to use the page checkbox.' },
       },
     },
     outputSchema: { anyOf: [resultSchema, errorSchema] },

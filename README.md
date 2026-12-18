@@ -113,11 +113,12 @@ minified at build time, so the site carries no source files. `.github/workflows/
 `main` that touches the page or the solver, and publishes `docs/` on GitHub Pages (Settings, Pages: Source = GitHub
 Actions). `docs/` is build output and not committed. Locally: `npm run pages`, then `python3 -m http.server -d docs`.
 The page has a drop zone for instances, the search options, and your DCP account (API key and compute groups, stored
-in that browser only). Rehearse here runs the slices in a Web Worker, and Run on DCP dispatches them. Each instance's
-best schedule can be downloaded once it is found.
+in that browser only). Rehearse here runs the slices in a Web Worker, and Run on DCP dispatches them. "This browser also
+works on the job" joins the page as a DCP browser worker, limited to that job, so the tab computes slices too. A private
+compute group needs its join credentials for that. Each instance's best schedule can be downloaded once it is found.
 
 The page also registers WebMCP tools (`submit_dcp_job` and `get_dcp_results`) so a browser agent can load instances
-and submit the same DCP job. The identity API key is never a tool argument: it stays in the browser, and the user
+and submit the same DCP job. `submit_dcp_job` accepts `browserWorker` to turn the in-page worker on or off. The identity API key is never a tool argument: it stays in the browser, and the user
 enters it on the page first. Registration uses `window.toolManager` when that is present, otherwise
 `document.modelContext`.
 

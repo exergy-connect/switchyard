@@ -66,7 +66,8 @@ const html = fs.readFileSync(path.join(root, 'web/index.html'), 'utf8')
 if (!html.includes(builtAt)) throw new Error('index.html: missing build stamp placeholder');
 fs.writeFileSync(path.join(out, 'index.html'), html);
 fs.copyFileSync(path.join(root, 'examples', example), path.join(out, 'examples', example));
+fs.copyFileSync(path.join(root, 'web/favicon.svg'), path.join(out, 'favicon.svg'));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
-for (const f of ['index.html', 'app.js', 'style.css', `examples/${example}`])
+for (const f of ['index.html', 'app.js', 'style.css', 'favicon.svg', `examples/${example}`])
   console.log(`docs/${f}: ${(fs.statSync(path.join(out, f)).size / 1024).toFixed(1)} KiB`);
 console.log(`work function: ${(work.length / 1024).toFixed(1)} KiB minified`);

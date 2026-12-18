@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>switchyard on DCP</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <script src="https://scheduler.distributed.computer/dcp-client/dcp-client.js"></script>
 </head>
@@ -44,12 +45,36 @@
     <section>
       <h2>Search</h2>
       <div class="grid">
-        <label>Islands per instance <input id="seeds" type="number" min="1" value="8"></label>
-        <label>Rounds <input id="rounds" type="number" min="1" value="2"></label>
-        <label>Seconds per slice <input id="seconds" type="number" min="1" value="120"></label>
-        <label>Population <input id="population" type="number" min="8" value="256"></label>
-        <label>Keys carried between rounds <input id="migrate" type="number" min="0" value="3"></label>
-        <label>Offer per slice (DCC, blank = market) <input id="offer" type="number" min="0" step="any"></label>
+        <label>
+          <span class="name">Islands per instance</span>
+          <input id="seeds" type="number" min="1" value="8" aria-describedby="seeds-tip">
+          <span id="seeds-tip" class="tip" role="tooltip">Independent searches for this instance. Each island is one DCP slice and starts from its own seed.</span>
+        </label>
+        <label>
+          <span class="name">Rounds</span>
+          <input id="rounds" type="number" min="1" value="2" aria-describedby="rounds-tip">
+          <span id="rounds-tip" class="tip" role="tooltip">Waves of islands. After the first, each island starts from the best keys found so far for that instance.</span>
+        </label>
+        <label>
+          <span class="name">Seconds per slice</span>
+          <input id="seconds" type="number" min="1" value="120" aria-describedby="seconds-tip">
+          <span id="seconds-tip" class="tip" role="tooltip">How long one island searches before it returns its best keys.</span>
+        </label>
+        <label>
+          <span class="name">Population</span>
+          <input id="population" type="number" min="8" value="256" aria-describedby="population-tip">
+          <span id="population-tip" class="tip" role="tooltip">Candidate schedules evolved together in one island. A larger population tries more schedules each generation.</span>
+        </label>
+        <label>
+          <span class="name">Keys carried between rounds</span>
+          <input id="migrate" type="number" min="0" value="3" aria-describedby="migrate-tip">
+          <span id="migrate-tip" class="tip" role="tooltip">Best key sets copied into the next round as starting points. Zero starts every round fresh.</span>
+        </label>
+        <label>
+          <span class="name">Offer per slice (DCC, blank = market)</span>
+          <input id="offer" type="number" min="0" step="any" aria-describedby="offer-tip">
+          <span id="offer-tip" class="tip" role="tooltip">DCC paid for one slice. Leave blank to pay the current market rate.</span>
+        </label>
       </div>
       <p class="hint" id="estimate"></p>
     </section>
@@ -64,6 +89,9 @@
       <p class="hint">Compute groups use attach credentials. Leave the key blank to use the global group.</p>
       <div id="groups"></div>
       <button id="addGroup" type="button" class="link">+ Add another compute group</button>
+      <label class="check"><input id="help" type="checkbox"> This browser also works on the job</label>
+      <p class="hint">Joins DCP as a browser worker and computes slices of this job while the page is open.
+        A private group also needs its join credentials.</p>
     </section>
 
     <section class="actions">

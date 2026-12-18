@@ -8,6 +8,16 @@
   <script src="https://scheduler.distributed.computer/dcp-client/dcp-client.js"></script>
 </head>
 <body>
+  <p id="build" class="build"></p>
+  <script>
+    const build = document.getElementById('build');
+    if (build.dataset.built) {
+      const d = new Date(build.dataset.built);
+      const p = (n) => String(n).padStart(2, '0');
+      build.textContent = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} `
+        + `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())} ${build.dataset.hash}`;
+    }
+  </script>
   <header>
     <h1>switchyard <span>on DCP</span></h1>
     <p>Search schedules for task graphs on heterogeneous units. Each instance runs as many independent islands, one

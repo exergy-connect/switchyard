@@ -3,6 +3,8 @@
 body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
 header, main { max-width: 960px; margin: 0 auto; padding: 0 20px; }
 header { padding-top: 28px; }
+.build { position: fixed; top: 10px; right: 14px; margin: 0; color: #b4bcc8; font-size: 12px;
+  font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 h1 { margin: 0 0 4px; font-size: 28px; }
 h1 span { color: var(--muted); font-weight: 400; }
 h2 { font-size: 17px; margin: 0 0 12px; }

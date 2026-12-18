@@ -1,0 +1,6 @@
+node_modules/
+*.ipynb
+schedule*.json
+dcp-schedules/
+.env
+docs/

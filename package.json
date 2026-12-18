@@ -1,0 +1,24 @@
+{
+  "name": "switchyard",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Heterogeneous task-graph scheduler: places and orders work on CPU, NPU and GPU units under DRAM bandwidth limits, searched in parallel on GPUs with jax-js.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "switchyard": "bin/switchyard.js",
+    "switchyard-dcp": "bin/dcp.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "optionalDependencies": {
+    "dcp-client": "*"
+  },
+  "scripts": {
+    "pages": "node scripts/pages.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

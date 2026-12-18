@@ -2,7 +2,8 @@
  * @file    app.js
  *          Browser launcher for switchyard island searches on DCP, through window.dcp (dcp-client from a script tag):
  *          the same work function and host checks as bin/dcp.js (src/islands.js). scripts/pages.js bundles and minifies
- *          it into docs/, which the Pages workflow publishes.
+ *          it into docs/, which the Pages workflow publishes. Also registers WebMCP tools so a browser agent can
+ *          submit the same DCP job.
  */
 import { createSearch } from '../src/islands.js';
 // The work function's source text, built and minified by scripts/pages.js.
@@ -11,6 +12,8 @@ import { WORK_SOURCE } from 'switchyard:work';
 const el = (id) => document.getElementById(id);
 const instances = {};
 let search = null;
+let running = false;
+let currentJob = null;
 
 function log(line) {
   const pre = el('log');
@@ -49,16 +52,15 @@ const drop = el('drop');
 drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
 drop.addEventListener('dragleave', () => drop.classList.remove('over'));
 drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); });
+async function loadExample() {
+  const name = 'whisper-encoder-375-cpus2-7-measured';
+  const res = await fetch(`./examples/${name}.json`);
+  if (!res.ok) throw new Error(`examples/${name}.json: HTTP ${res.status}`);
+  addInstance(name, await res.text());
+  log(`loaded example ${name}`);
+}
 el('example').addEventListener('click', async () => {
-  try {
-    const name = 'whisper-encoder-375-cpus2-7-measured';
-    const res = await fetch(`./examples/${name}.json`);
-    if (!res.ok) throw new Error(`examples/${name}.json: HTTP ${res.status}`);
-    addInstance(name, await res.text());
-    log(`loaded example ${name}`);
-  } catch (e) {
-    fail(e);
-  }
+  try { await loadExample(); } catch (e) { fail(e); }
 });
 
 function ensureSearch() {
@@ -330,6 +332,17 @@ function busy(on) {
   for (const id of ['rehearse', 'run']) el(id).disabled = on;
 }
 
+async function startRun(fn, { signal } = {}) {
+  if (running) throw new Error('A search is already running.');
+  running = true;
+  busy(true);
+  try { await fn(); }
+  catch (e) {
+    if (!signal?.aborted) { fail(e); status(''); }
+    throw e;
+  } finally { running = false; busy(false); currentJob = null; }
+}
+
 /** Rehearsal: the slices one after another in a Web Worker, the work function rebuilt from its source text. */
 async function rehearse() {
   el('errorBox').classList.add('hidden');
@@ -366,7 +379,7 @@ async function rehearse() {
   }
 }
 
-async function runOnDcp() {
+async function runOnDcp(signal) {
   el('errorBox').classList.add('hidden');
   if (!window.dcp) throw new Error('dcp-client did not load; check access to scheduler.distributed.computer and reload.');
   if (!apiKeyValid() || !apiKey.value.trim()) throw new Error('Enter a DCP identity API key first.');
@@ -377,36 +390,249 @@ async function runOnDcp() {
   const pay = await wallet.get();
   await wallet.add(pay);
   const offer = el('offer').value.trim();
-  for (let round = 0; round < s.options.rounds; round++) {
-    const slices = s.slices(round);
-    islandGrid(round, slices);
-    const job = compute.for(slices, text, [{ ...s.arg, report: true }]);
-    job.computeGroups = computeGroups();
-    job.public = {
-      name: `switchyard: ${Object.keys(instances).length} instance(s), round ${round + 1} of ${s.options.rounds}`,
-      description: 'Island search for heterogeneous task-graph schedules',
-    };
-    let done = 0;
-    job.on('accepted', () => log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.joinKey).join(', ')})`));
-    job.on('readyStateChange', (state) => status(`round ${round + 1}: ${state}`));
-    job.on('error', (e) => log(`slice error: ${e.message || e}`));
-    job.on('nofunds', () => log('no funds: add funds to the payment account or lower the offer'));
-    job.on('console', (e) => {
-      const raw = e?.message ?? e?.data ?? '';
-      const message = Array.isArray(raw) ? raw.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') : String(raw);
-      const slice = slices[Number(e?.sliceNumber ?? e?.sliceIndex ?? e?.slice) - 1]; // DCP slice numbers are one-based
-      if (!islandProgress(round, slice?.seed, message)) log(`[worker] ${message}`);
-    });
-    job.on('result', (ev) => { done++; status(`round ${round + 1}: ${done} of ${slices.length} slices`); take(ev.result); });
-    log(`round ${round + 1}: dispatching ${slices.length} slices`);
-    await (offer ? job.exec(+offer) : job.exec());
+  const onAbort = () => { currentJob?.cancel?.('WebMCP execution cancelled'); };
+  signal?.addEventListener('abort', onAbort);
+  try {
+    for (let round = 0; round < s.options.rounds; round++) {
+      if (signal?.aborted) throw signal.reason || new DOMException('Aborted', 'AbortError');
+      const slices = s.slices(round);
+      islandGrid(round, slices);
+      const job = compute.for(slices, text, [{ ...s.arg, report: true }]);
+      currentJob = job;
+      job.computeGroups = computeGroups();
+      job.public = {
+        name: `switchyard: ${Object.keys(instances).length} instance(s), round ${round + 1} of ${s.options.rounds}`,
+        description: 'Island search for heterogeneous task-graph schedules',
+      };
+      let done = 0;
+      job.on('accepted', () => log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.joinKey).join(', ')})`));
+      job.on('readyStateChange', (state) => status(`round ${round + 1}: ${state}`));
+      job.on('error', (e) => log(`slice error: ${e.message || e}`));
+      job.on('nofunds', () => log('no funds: add funds to the payment account or lower the offer'));
+      job.on('console', (e) => {
+        const raw = e?.message ?? e?.data ?? '';
+        const message = Array.isArray(raw) ? raw.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ') : String(raw);
+        const slice = slices[Number(e?.sliceNumber ?? e?.sliceIndex ?? e?.slice) - 1]; // DCP slice numbers are one-based
+        if (!islandProgress(round, slice?.seed, message)) log(`[worker] ${message}`);
+      });
+      job.on('result', (ev) => { done++; status(`round ${round + 1}: ${done} of ${slices.length} slices`); take(ev.result); });
+      log(`round ${round + 1}: dispatching ${slices.length} slices`);
+      await (offer ? job.exec(+offer) : job.exec());
+    }
+    status('done');
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+    currentJob = null;
   }
-  status('done');
 }
 
-for (const [id, fn] of [['rehearse', rehearse], ['run', runOnDcp]])
+for (const [id, fn] of [['rehearse', rehearse], ['run', () => runOnDcp()]])
   el(id).addEventListener('click', async () => {
-    busy(true);
-    try { await fn(); } catch (e) { fail(e); status(''); } finally { busy(false); }
+    try { await startRun(fn); } catch { /* fail already shown */ }
   });
 renderInstances();
+
+// ---- WebMCP: agents submit the same DCP job the page's Run button does ----
+const optionMins = { seeds: 1, rounds: 1, seconds: 1, population: 8, migrate: 0 };
+
+function asObject(value) {
+  if (value == null || value === '') return {};
+  if (typeof value === 'string') return JSON.parse(value);
+  if (typeof value !== 'object') throw new Error('expected a JSON object');
+  return value;
+}
+
+function parseInstance(raw, fallbackName) {
+  const inst = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!inst || typeof inst !== 'object') throw new Error(`${fallbackName}: not a switchyard instance`);
+  return [inst.name || fallbackName, inst];
+}
+
+function clearInstances() {
+  for (const name of Object.keys(instances)) delete instances[name];
+  search = null;
+  renderInstances();
+}
+
+function applySearchOptions(input) {
+  for (const k of numbers) {
+    if (input[k] == null || input[k] === '') continue;
+    const n = Number(input[k]);
+    if (!Number.isFinite(n) || n < optionMins[k]) throw new Error(`${k} must be a number >= ${optionMins[k]}`);
+    el(k).value = String(n);
+    localStorage.setItem(`switchyard:${k}`, el(k).value);
+  }
+  if (input.offer != null && input.offer !== '') {
+    const n = Number(input.offer);
+    if (!Number.isFinite(n) || n < 0) throw new Error('offer must be a number >= 0');
+    el('offer').value = String(n);
+    localStorage.setItem('switchyard:offer', el('offer').value);
+  }
+  search = null;
+  renderInstances();
+}
+
+async function applyJobInput(raw) {
+  const input = asObject(raw);
+  if (input.replace) clearInstances();
+  if (input.example) await loadExample();
+  if (input.instance != null) {
+    const [name, inst] = parseInstance(input.instance, 'instance');
+    addInstance(name, inst);
+    log(`loaded ${name}`);
+  }
+  if (input.instances != null) {
+    const map = asObject(input.instances);
+    const entries = Array.isArray(map)
+      ? map.map((inst, i) => parseInstance(inst, inst?.name || `instance-${i + 1}`))
+      : Object.entries(map).map(([name, raw]) => {
+        const inst = typeof raw === 'string' ? JSON.parse(raw) : raw;
+        if (!inst || typeof inst !== 'object') throw new Error(`${name}: not a switchyard instance`);
+        return [name, inst];
+      });
+    for (const [name, inst] of entries) {
+      addInstance(name, inst);
+      log(`loaded ${name}`);
+    }
+  }
+  applySearchOptions(input);
+}
+
+function jobResults() {
+  const names = Object.keys(instances);
+  const rows = search ? search.summary() : names.map((name) => ({ name, ops: instances[name].ops.length }));
+  return {
+    running,
+    status: el('status').textContent,
+    error: el('errorBox').classList.contains('hidden') ? null : el('errorMessage').textContent,
+    options: search ? { ...search.options } : options(),
+    instances: rows.map((r) => ({
+      name: r.name,
+      ops: r.ops,
+      baselineMs: r.baselineMs ?? null,
+      bestMs: r.bestMs ?? null,
+      slices: r.slices ?? 0,
+      rejected: r.rejected ?? 0,
+      schedule: search?.state[r.name]?.best?.schedule ?? null,
+    })),
+  };
+}
+
+function toolError(error) {
+  return { error: error?.message || String(error) };
+}
+
+const resultSchema = {
+  type: 'object',
+  properties: {
+    running: { type: 'boolean', description: 'Whether a search is in progress on this page.' },
+    status: { type: 'string', description: 'The page status line.' },
+    error: { type: ['string', 'null'], description: 'The last run error, if the page is showing one.' },
+    options: { type: 'object', description: 'Search options used for the current or last search.' },
+    instances: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          ops: { type: 'number' },
+          baselineMs: { type: ['number', 'null'] },
+          bestMs: { type: ['number', 'null'] },
+          slices: { type: 'number' },
+          rejected: { type: 'number' },
+          schedule: { type: ['object', 'null'], description: 'Best checked schedule for this instance, if one has been kept.' },
+        },
+      },
+    },
+  },
+};
+
+const errorSchema = {
+  type: 'object',
+  properties: { error: { type: 'string', description: 'Why the tool could not complete.' } },
+  required: ['error'],
+};
+
+const webmcpTools = [
+  {
+    name: 'submit_dcp_job',
+    title: 'Submit DCP scheduling job',
+    description: 'Submit a switchyard island search to DCP from this page. Uses the DCP identity API key and compute groups already entered here. Pass an instance, load the Whisper encoder example, or run instances already on the page. Waits until every round finishes and returns the checked schedules.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        instance: { type: 'object', description: 'One switchyard instance JSON object to load before the job.' },
+        instances: { description: 'Several instances, as a name-to-instance object or an array of instance objects.' },
+        example: { type: 'boolean', description: 'Load the Whisper encoder example instance before the job.' },
+        replace: { type: 'boolean', description: 'Drop instances already on the page before loading new ones.' },
+        seeds: { type: 'integer', minimum: 1, description: 'Islands per instance.' },
+        rounds: { type: 'integer', minimum: 1, description: 'Search rounds.' },
+        seconds: { type: 'number', minimum: 1, description: 'Time budget of each DCP slice.' },
+        population: { type: 'integer', minimum: 8, description: 'BRKGA population.' },
+        migrate: { type: 'integer', minimum: 0, description: 'Best key sets carried into the next round.' },
+        offer: { type: 'number', minimum: 0, description: 'DCC offered per slice. Omit to use the page value, or the market if that is blank.' },
+      },
+    },
+    outputSchema: { anyOf: [resultSchema, errorSchema] },
+    annotations: { readOnlyHint: false, consequentialHint: true, untrustedContentHint: false },
+    async execute(input, { signal } = {}) {
+      try {
+        await applyJobInput(input);
+        if (!Object.keys(instances).length) {
+          const message = 'Load at least one instance, pass instance JSON, or set example to true.';
+          fail(new Error(message));
+          return { error: message };
+        }
+        await startRun(() => runOnDcp(signal), { signal });
+        return jobResults();
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        if (el('errorBox').classList.contains('hidden')) fail(e);
+        return toolError(e);
+      }
+    },
+  },
+  {
+    name: 'get_dcp_results',
+    title: 'Get DCP search results',
+    description: 'Read the instances, search status, and any checked schedules currently on this page.',
+    inputSchema: { type: 'object', properties: {} },
+    outputSchema: resultSchema,
+    annotations: { readOnlyHint: true },
+    execute() { return jobResults(); },
+  },
+];
+
+async function registerWebMcp() {
+  if (window.toolManager?.registerTool) {
+    await Promise.all(webmcpTools.map((tool) => window.toolManager.registerTool({
+      name: tool.name,
+      execute: tool.execute,
+      naturalLanguageProperties: {
+        title: tool.title,
+        description: tool.description,
+        inputSchema: tool.inputSchema,
+        outputSchema: tool.outputSchema,
+        annotations: tool.annotations,
+      },
+    })));
+    log('WebMCP tools registered');
+    return;
+  }
+  const ctx = document.modelContext;
+  if (!ctx?.registerTool) return;
+  await Promise.all(webmcpTools.map((tool) => ctx.registerTool({
+    name: tool.name,
+    title: tool.title,
+    description: tool.description,
+    inputSchema: tool.inputSchema,
+    outputSchema: tool.outputSchema,
+    annotations: tool.annotations,
+    execute: tool.execute,
+  })));
+  log('WebMCP tools registered');
+}
+
+const webmcpReady = registerWebMcp().catch((e) => log(`WebMCP: ${e.message || e}`));
+window.toolManager?.waitForToolsUntil?.(webmcpReady);
+document.modelContext?.waitForToolsUntil?.(webmcpReady);

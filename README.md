@@ -116,6 +116,11 @@ The page has a drop zone for instances, the search options, and your DCP account
 in that browser only). Rehearse here runs the slices in a Web Worker, and Run on DCP dispatches them. Each instance's
 best schedule can be downloaded once it is found.
 
+The page also registers WebMCP tools (`submit_dcp_job` and `get_dcp_results`) so a browser agent can load instances
+and submit the same DCP job. The identity API key is never a tool argument: it stays in the browser, and the user
+enters it on the page first. Registration uses `window.toolManager` when that is present, otherwise
+`document.modelContext`.
+
 ## Results
 
 RK3588 (Orange Pi 5), one Whisper medium encoder layer at 375 frames, 312 operations. micro-root's model of the

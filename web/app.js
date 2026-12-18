@@ -378,6 +378,28 @@ function workerJoinGroups() {
   return { onGlobal, joins };
 }
 
+/**
+ * DCP's browser sandbox importScripts its setup, then assigns setTimeout in strict mode.
+ * In this browser that assignment throws "setTimeout is not defined" even though the name
+ * can be read, and the sandbox dies before any slice runs. Giving those timer names own
+ * bindings first lets the same scripts finish loading.
+ */
+function dcpSandbox(options) {
+  const origin = 'https://scheduler.distributed.computer';
+  const version = '5.9.2';
+  const defs = ['deny-node', 'kvin/kvin.js', 'script-load-wrapper', 'timer-classes', 'wrap-event-listeners',
+    'event-loop-virtualization', 'lift-webgl', 'lift-wasm', 'lift-webgpu', 'url', 'polyfills', 'access-lists',
+    'fetch-factory', 'bravojs-init', 'bravojs/bravo.js', 'bravojs-env', 'worktimes', 'pyodide-core',
+    'pyodide-worktime', 'map-basic-worktime', 'calculate-capabilities', 'bootstrap'];
+  const urls = defs.map((name) => `${origin}/${name.includes('/') ? name : `dcp-client/libexec/sandbox/${name}.js`}?${version}`);
+  const source = 'setTimeout=setTimeout;clearTimeout=clearTimeout;setInterval=setInterval;clearInterval=clearInterval;\n'
+    + `importScripts(${urls.map((u) => JSON.stringify(u)).join(',')});`;
+  const blob = URL.createObjectURL(new Blob([source], { type: 'application/javascript' }));
+  const worker = new Worker(blob, options);
+  setTimeout(() => URL.revokeObjectURL(blob), 0);
+  return worker;
+}
+
 async function startBrowserWorker(jobId, paymentAddress) {
   if (browserWorker) {
     browserWorker.config.jobIds = [jobId];
@@ -400,7 +422,7 @@ async function startBrowserWorker(jobId, paymentAddress) {
     unmanaged: true,
   };
   if (joins.length) config.computeGroups = joins;
-  browserWorker = new Worker(config);
+  browserWorker = new Worker(config, dcpSandbox);
   browserWorker.on('start', () => log(`browser worker joined for job ${jobId}`));
   browserWorker.on('fetch', (task) => {
     const n = task?.slices ? Object.keys(task.slices).length : 0;

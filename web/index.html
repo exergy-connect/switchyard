@@ -6,6 +6,14 @@
   <title>switchyard on DCP</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
+  <script>
+    // dcp-client registers an unload listener to stop showing modals as the page leaves.
+    // Chrome blocks unload, so that listener is registered for pagehide instead.
+    const addEventListener = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function (type, listener, options) {
+      return addEventListener.call(this, type === 'unload' ? 'pagehide' : type, listener, options);
+    };
+  </script>
   <script src="https://scheduler.distributed.computer/dcp-client/dcp-client.js"></script>
 </head>
 <body>

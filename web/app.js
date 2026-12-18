@@ -157,11 +157,11 @@ apiKey.addEventListener('change', () => { if (apiKeyValid()) localStorage.setIte
 apiKeyValid(false);
 
 const groupRows = [];
-function addGroupRow(joinKey = '', joinSecret = '') {
+function addGroupRow(attachKey = '', attachSecret = '') {
   const div = document.createElement('div');
   div.className = 'group';
-  const key = Object.assign(document.createElement('input'), { type: 'text', placeholder: 'joinKey (blank = public)', value: joinKey });
-  const secret = Object.assign(document.createElement('input'), { type: 'password', placeholder: 'joinSecret (optional)', value: joinSecret, autocomplete: 'off' });
+  const key = Object.assign(document.createElement('input'), { type: 'text', placeholder: 'attachKey (blank = global)', value: attachKey });
+  const secret = Object.assign(document.createElement('input'), { type: 'password', placeholder: 'attachSecret (optional)', value: attachSecret, autocomplete: 'off' });
   const remove = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: '×', title: 'Remove' });
   const row = { div, key, secret };
   remove.onclick = () => {
@@ -180,16 +180,20 @@ function addGroupRow(joinKey = '', joinSecret = '') {
   groupRows.push(row);
 }
 function storeGroups() {
-  localStorage.setItem(GROUPS, JSON.stringify(groupRows.map((r) => ({ joinKey: r.key.value.trim(), joinSecret: r.secret.value.trim() }))));
+  localStorage.setItem(GROUPS, JSON.stringify(groupRows.map((r) => ({ attachKey: r.key.value.trim(), attachSecret: r.secret.value.trim() }))));
+}
+function groupAttachKey(key) {
+  const k = (key || '').trim();
+  return !k || k === 'public' ? 'global' : k;
 }
 function computeGroups() {
-  const groups = groupRows.map((r) => ({ joinKey: r.key.value.trim(), joinSecret: r.secret.value.trim() })).filter((g) => g.joinKey);
-  if (!groups.length) return [{ joinKey: 'public' }];
-  return groups.map((g) => (g.joinSecret ? g : { joinKey: g.joinKey }));
+  const groups = groupRows.map((r) => ({ attachKey: r.key.value.trim(), attachSecret: r.secret.value.trim() })).filter((g) => g.attachKey);
+  if (!groups.length) return [{ attachKey: 'global' }];
+  return groups.map((g) => (g.attachSecret ? { attachKey: groupAttachKey(g.attachKey), attachSecret: g.attachSecret } : { attachKey: groupAttachKey(g.attachKey) }));
 }
 let storedGroups = [];
 try { storedGroups = JSON.parse(localStorage.getItem(GROUPS) || '[]'); } catch { /* start empty */ }
-(storedGroups.length ? storedGroups : [{}]).forEach((g) => addGroupRow(g.joinKey, g.joinSecret));
+(storedGroups.length ? storedGroups : [{}]).forEach((g) => addGroupRow(g.attachKey || g.joinKey, g.attachSecret || g.joinSecret));
 el('addGroup').addEventListener('click', () => addGroupRow());
 el('clear').addEventListener('click', () => {
   localStorage.removeItem(KEY);
@@ -405,7 +409,7 @@ async function runOnDcp(signal) {
         description: 'Island search for heterogeneous task-graph schedules',
       };
       let done = 0;
-      job.on('accepted', () => log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.joinKey).join(', ')})`));
+      job.on('accepted', () => log(`job ${job.id}: ${slices.length} slices (${job.computeGroups.map((g) => g.attachKey).join(', ')})`));
       job.on('readyStateChange', (state) => status(`round ${round + 1}: ${state}`));
       job.on('error', (e) => log(`slice error: ${e.message || e}`));
       job.on('nofunds', () => log('no funds: add funds to the payment account or lower the offer'));

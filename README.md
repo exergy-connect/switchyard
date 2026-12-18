@@ -104,8 +104,8 @@ node bin/dcp.js tiles-*.json --seeds 8 --rounds 2 --seconds 120 --out dcp-schedu
 The work function is a single source text built from `instance.js`, `decode.js` and `solver.js` (`src/islands.js`),
 with no `job.requires` modules. `--simulate` runs it the way a sandbox does: rebuilt from that text with only
 `progress()` in scope, with data and results passed through JSON. Credentials come from the environment or `.env`
-and are never printed: `DCP_API_KEY` is the identity that owns the job, and `DCP_GROUP=<joinKey>:<joinSecret>`
-selects a compute group (unset means the public group). dcp-client's default keystore pays.
+and are never printed: `DCP_API_KEY` is the identity that owns the job, and `DCP_GROUP=<attachKey>:<attachSecret>`
+selects a compute group (unset means the global group). dcp-client's default keystore pays.
 
 `web/` launches the same jobs from a browser through `window.dcp`. `npm run pages` (`scripts/pages.js`, with esbuild:
 `npm install --no-save esbuild`) bundles and minifies it into `docs/`, with the work function built from `src/` and

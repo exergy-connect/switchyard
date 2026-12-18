@@ -13,7 +13,7 @@
  *          JSON. Nothing goes to DCP.
  *
  *          Credentials, from the environment or the repository's .env (never printed): DCP_API_KEY (the identity
- *          that owns the job), DCP_GROUP=<joinKey>:<joinSecret> (a compute group; unset = the public group). The
+ *          that owns the job), DCP_GROUP=<attachKey>:<attachSecret> (a compute group; unset = the global group). The
  *          bank account that pays is dcp-client's default keystore (~/.dcp/default.keystore).
  */
 import fs from 'node:fs';
@@ -81,8 +81,11 @@ async function onDcp(slices, round) {
     dcp = { compute: require('dcp/compute') };
   }
   const job = dcp.compute.for(slices, source, [search.arg]);
-  const [joinKey, joinSecret] = (process.env.DCP_GROUP || '').split(':');
-  if (joinKey) job.computeGroups = [joinSecret ? { joinKey, joinSecret } : { joinKey }];
+  const [attachKey, attachSecret] = (process.env.DCP_GROUP || '').split(':');
+  if (attachKey) {
+    const key = attachKey === 'public' ? 'global' : attachKey;
+    job.computeGroups = [attachSecret ? { attachKey: key, attachSecret } : { attachKey: key }];
+  }
   job.public.name = `switchyard: ${Object.keys(instances).length} instance(s), round ${round + 1}`;
   job.on('accepted', () => console.log(`job ${job.id}: ${slices.length} slices`));
   job.on('error', (e) => console.log('[slice error]', e.message || e));

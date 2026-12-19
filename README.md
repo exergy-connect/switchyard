@@ -11,7 +11,9 @@ The first instances come from micro-root's model of the RK3588 (Orange Pi 5): on
 with NPU projections, on the A55 and A76 cores, three NPU cores and the Mali GPU, under the DRAM and CPU-cluster
 bandwidth limits measured on the board (`examples/`). `piper-synthesis-557-all.json` is a whole Piper
 text-to-speech synthesis (en_US-ljspeech-medium, 557 frames) cut into 539 pieces, each of which may run on CPU
-cores 2-7, an NPU core or Mali; CPU costs are measured, NPU and Mali costs are modelled.
+cores 2-7, an NPU core or Mali; CPU costs are measured, NPU and Mali costs are modelled. Mali runs at 700 MHz,
+set through the firmware's SCMI clock: a Whisper attention head takes 5.29 ms at 375 frames, against 24.1 ms at
+the earlier 198 MHz.
 
 ## Instance
 
@@ -136,7 +138,10 @@ and the NPU.
 | CPUs 2-7, NPU | Room, phased (model) | 47.15 ms | |
 | CPUs 2-7, NPU | Critical-path list schedule | 37.20 ms | instant |
 | CPUs 2-7, NPU | BRKGA, population 256, 120 s | 34.55 ms | Quadro T1000 (`ptx`), 347 schedules/s |
-| All: CPUs 0-7, NPU, GPU | Critical-path list schedule | 34.95 ms | instant |
-| All: CPUs 0-7, NPU, GPU | BRKGA, population 256, 30 s | 31.55 ms | 4 worker threads, 2,505 schedules/s |
+| All: CPUs 0-7, NPU, GPU | Critical-path list schedule | 32.20 ms | instant |
+| All: CPUs 0-7, NPU, GPU | BRKGA, population 256, 600 s | 28.25 ms | Kaggle CPU session, 4 worker threads, 2,122 schedules/s |
+
+The all-unit rows use Mali at 700 MHz. At 198 MHz they were 34.95 ms (list schedule) and 31.55 ms (BRKGA, 30 s,
+4 worker threads); on Kaggle at 700 MHz the BRKGA had 28.65 ms after 62 s.
 
 Every schedule passed the checker.
